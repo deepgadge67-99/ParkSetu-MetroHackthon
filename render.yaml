@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: parksmart-nagpur-api
+    runtime: node
+    plan: free
+    rootDir: backend
+    buildCommand: npm install && npx prisma generate && npx prisma migrate deploy
+    startCommand: npm start
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: DATABASE_URL
+        fromDatabase:
+          name: parksmart-nagpur-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: AUTH_COOKIE_NAME
+        value: parksmart_token
+      - key: AUTH_COOKIE_SAME_SITE
+        value: none
+      - key: CLIENT_URL
+        sync: false
+
+databases:
+  - name: parksmart-nagpur-db
+    plan: free
+    databaseName: parksmart_nagpur
+    user: parksmart_user

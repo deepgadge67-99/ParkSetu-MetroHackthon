@@ -1,0 +1,313 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  DRIVER
+  PARKING_PROVIDER
+  ADMIN
+  TRAFFIC_AUTHORITY
+}
+
+enum ApprovalStatus {
+  APPROVED
+  PENDING
+  REJECTED
+  SUSPENDED
+}
+
+enum ParkingType {
+  OPEN_LOT
+  COVERED_LOT
+  MULTI_LEVEL
+  BASEMENT
+  SIDE_STREET_BAY
+  METRO_PARK_AND_RIDE
+}
+
+enum VehicleType {
+  CAR
+  BIKE
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CHECKED_IN
+  COMPLETED
+  CANCELLED
+  EXPIRED
+}
+
+enum SessionStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum AvailabilitySource {
+  PROVIDER_MANUAL
+  QR_SCAN
+  BOOKING_SYSTEM
+  ADMIN_OVERRIDE
+}
+
+enum ComplaintStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+enum ReportCategory {
+  INCORRECT_AVAILABILITY
+  BLOCKED_ENTRANCE
+  UNAUTHORIZED_PARKING
+  INCORRECT_INFORMATION
+  OTHER
+}
+
+enum NotificationType {
+  BOOKING_CONFIRMED
+  BOOKING_CANCELLED
+  AVAILABILITY_CHANGE
+  SESSION_REMINDER
+  PARKING_APPROVAL
+  REPORT_STATUS_UPDATE
+  SYSTEM
+}
+
+enum PilotPhase {
+  BEFORE_PILOT
+  AFTER_PILOT
+}
+
+model User {
+  id           String   @id @default(uuid())
+  fullName     String   @map("full_name")
+  email        String   @unique
+  phone        String?
+  passwordHash String   @map("password_hash")
+  role         Role     @default(DRIVER)
+  isActive     Boolean  @default(true) @map("is_active")
+  tokenVersion Int      @default(0) @map("token_version")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  parkingLocations    ParkingLocation[]     @relation("ProviderLocations")
+  reviewedLocations   ParkingLocation[]     @relation("ReviewedLocations")
+  bookings            Booking[]
+  parkingSessions     ParkingSession[]
+  availabilityHistory AvailabilityHistory[]
+  complaints          Complaint[]
+  notifications       Notification[]
+  activityLogs        ActivityLog[]
+  roadObservations    MainRoadObservation[]
+
+  @@map("users")
+}
+
+model ParkingLocation {
+  id                     String             @id @default(uuid())
+  name                   String
+  slug                   String             @unique
+  address                String
+  area                   String
+  latitude               Float
+  longitude              Float
+  parkingType            ParkingType        @default(OPEN_LOT) @map("parking_type")
+  totalCapacity          Int                @map("total_capacity")
+  carCapacity            Int                @map("car_capacity")
+  bikeCapacity           Int                @map("bike_capacity")
+  availableCarSpaces     Int                @map("available_car_spaces")
+  availableBikeSpaces    Int                @map("available_bike_spaces")
+  supportsCar            Boolean            @default(true) @map("supports_car")
+  supportsBike           Boolean            @default(true) @map("supports_bike")
+  supportsBooking        Boolean            @default(true) @map("supports_booking")
+  isFree                 Boolean            @default(false) @map("is_free")
+  carRatePerHour         Int                @default(0) @map("car_rate_per_hour")
+  bikeRatePerHour        Int                @default(0) @map("bike_rate_per_hour")
+  openingTime            String             @default("07:00") @map("opening_time")
+  closingTime            String             @default("23:00") @map("closing_time")
+  operatingHours         String             @map("operating_hours")
+  parkingRules           String?            @map("parking_rules")
+  qrTokenSecret          String?            @map("qr_token_secret")
+  availabilitySource     AvailabilitySource @default(PROVIDER_MANUAL) @map("availability_source")
+  approvalStatus         ApprovalStatus     @default(PENDING) @map("approval_status")
+  isVerified             Boolean            @default(false) @map("is_verified")
+  rejectionReason        String?            @map("rejection_reason")
+  suspensionReason       String?            @map("suspension_reason")
+  submittedForApprovalAt DateTime?          @map("submitted_for_approval_at")
+  reviewedAt             DateTime?          @map("reviewed_at")
+  reviewedById           String?            @map("reviewed_by_id")
+  lastAvailabilityAt     DateTime           @default(now()) @map("last_availability_at")
+  providerId             String?            @map("provider_id")
+  createdAt              DateTime           @default(now()) @map("created_at")
+  updatedAt              DateTime           @updatedAt @map("updated_at")
+
+  provider            User?                 @relation("ProviderLocations", fields: [providerId], references: [id], onDelete: SetNull)
+  reviewedBy          User?                 @relation("ReviewedLocations", fields: [reviewedById], references: [id], onDelete: SetNull)
+  bookings            Booking[]
+  sessions            ParkingSession[]
+  availabilityHistory AvailabilityHistory[]
+  complaints          Complaint[]
+
+  @@index([approvalStatus, isVerified])
+  @@index([providerId])
+  @@index([area])
+  @@map("parking_locations")
+}
+
+model AvailabilityHistory {
+  id                  String             @id @default(uuid())
+  parkingLocationId   String             @map("parking_location_id")
+  availableCarSpaces  Int                @map("available_car_spaces")
+  availableBikeSpaces Int                @map("available_bike_spaces")
+  occupiedSpaces      Int                @map("occupied_spaces")
+  totalCapacity       Int                @map("total_capacity")
+  source              AvailabilitySource @default(PROVIDER_MANUAL)
+  actorId             String?            @map("actor_id")
+  note                String?
+  recordedAt          DateTime           @default(now()) @map("recorded_at")
+
+  parkingLocation ParkingLocation @relation(fields: [parkingLocationId], references: [id], onDelete: Cascade)
+  actor           User?           @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([parkingLocationId, recordedAt])
+  @@map("availability_history")
+}
+
+model Booking {
+  id                 String        @id @default(uuid())
+  bookingCode        String        @unique @map("booking_code")
+  parkingLocationId  String        @map("parking_location_id")
+  driverId           String        @map("driver_id")
+  vehicleType        VehicleType   @map("vehicle_type")
+  vehicleNumber      String        @map("vehicle_number")
+  arrivalTime        DateTime      @map("arrival_time")
+  durationMinutes    Int           @map("duration_minutes")
+  endTime            DateTime      @map("end_time")
+  expiresAt          DateTime      @map("expires_at")
+  estimatedAmount    Int           @default(0) @map("estimated_amount")
+  status             BookingStatus @default(CONFIRMED)
+  cancelledAt        DateTime?     @map("cancelled_at")
+  cancellationReason String?       @map("cancellation_reason")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  parkingLocation ParkingLocation @relation(fields: [parkingLocationId], references: [id], onDelete: Cascade)
+  driver          User            @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  session         ParkingSession?
+
+  @@index([driverId, status])
+  @@index([parkingLocationId, status, arrivalTime, endTime])
+  @@map("bookings")
+}
+
+model ParkingSession {
+  id                String        @id @default(uuid())
+  parkingLocationId String        @map("parking_location_id")
+  bookingId         String?       @unique @map("booking_id")
+  driverId          String?       @map("driver_id")
+  driverName        String        @map("driver_name")
+  vehicleNumber     String        @map("vehicle_number")
+  vehicleType       VehicleType   @map("vehicle_type")
+  bayCode           String        @map("bay_code")
+  status            SessionStatus @default(ACTIVE)
+  entryTime         DateTime      @default(now()) @map("entry_time")
+  exitTime          DateTime?     @map("exit_time")
+  durationMinutes   Int?          @map("duration_minutes")
+  feeAmount         Int           @default(0) @map("fee_amount")
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+
+  parkingLocation ParkingLocation @relation(fields: [parkingLocationId], references: [id], onDelete: Cascade)
+  booking         Booking?        @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  driver          User?           @relation(fields: [driverId], references: [id], onDelete: SetNull)
+
+  @@index([parkingLocationId, status])
+  @@index([vehicleNumber, status])
+  @@map("parking_sessions")
+}
+
+model Complaint {
+  id                String          @id @default(uuid())
+  parkingLocationId String?         @map("parking_location_id")
+  reportedById      String?         @map("reported_by_id")
+  reporterName      String          @map("reporter_name")
+  category          ReportCategory  @default(INCORRECT_AVAILABILITY)
+  issueType         String          @map("issue_type")
+  description       String
+  status            ComplaintStatus @default(OPEN)
+  adminNotes        String?         @map("admin_notes")
+  resolvedAt        DateTime?       @map("resolved_at")
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  parkingLocation ParkingLocation? @relation(fields: [parkingLocationId], references: [id], onDelete: SetNull)
+  reportedBy      User?            @relation(fields: [reportedById], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([reportedById])
+  @@map("complaints")
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String           @map("user_id")
+  type      NotificationType @default(SYSTEM)
+  title     String
+  message   String
+  isRead    Boolean          @default(false) @map("is_read")
+  relatedId String?          @map("related_id")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@map("notifications")
+}
+
+model ActivityLog {
+  id         String   @id @default(uuid())
+  actorId    String?  @map("actor_id")
+  actorName  String   @map("actor_name")
+  actorRole  Role?    @map("actor_role")
+  action     String
+  targetType String   @map("target_type")
+  targetId   String?  @map("target_id")
+  details    String
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([action])
+  @@index([createdAt])
+  @@map("activity_logs")
+}
+
+model MainRoadObservation {
+  id                  String     @id @default(uuid())
+  corridorName        String     @map("corridor_name")
+  area                String
+  latitude            Float
+  longitude           Float
+  observedParkedCount Int        @map("observed_parked_count")
+  congestionLevel     String     @map("congestion_level")
+  pilotPhase          PilotPhase @default(AFTER_PILOT) @map("pilot_phase")
+  isSimulated         Boolean    @default(false) @map("is_simulated")
+  notes               String?
+  observedAt          DateTime   @default(now()) @map("observed_at")
+  recordedById        String?    @map("recorded_by_id")
+  createdAt           DateTime   @default(now()) @map("created_at")
+
+  recordedBy User? @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([area, observedAt])
+  @@index([pilotPhase])
+  @@map("main_road_observations")
+}
